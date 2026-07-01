@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+.env
+
+# Editor / local tooling
+.claude/
+.vscode/
+*.log
+*.tsbuildinfo
+.DS_Store
+backend/node_modules/
+frontend/node_modules/
+backend/dist/
+frontend/dist/

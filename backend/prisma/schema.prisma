@@ -1,0 +1,115 @@
+// Persistence tier schema. PostgreSQL with explicit FKs and referential actions.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TicketStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+model User {
+  id           String   @id @default(uuid())
+  // Stored already trimmed + lowercased; unique gives case-insensitive uniqueness.
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  emailVerified Boolean @default(false) @map("email_verified")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  verificationTokens EmailVerificationToken[]
+  createdTickets     Ticket[]                 @relation("TicketCreatedBy")
+  comments           Comment[]
+
+  @@map("users")
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  // Only the SHA-256 hash of the token is stored; the raw token lives in the email link.
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verification_tokens")
+}
+
+model Team {
+  id   String @id @default(uuid())
+  name String
+  // Lowercased copy of name; unique => case-insensitive team-name uniqueness.
+  nameNormalized String @unique @map("name_normalized")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  epics   Epic[]
+  tickets Ticket[]
+
+  @@map("teams")
+}
+
+model Epic {
+  id          String  @id @default(uuid())
+  teamId      String  @map("team_id")
+  title       String
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Restrict: a team cannot be deleted while epics exist.
+  team    Team     @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  tickets Ticket[]
+
+  @@index([teamId])
+  @@map("epics")
+}
+
+model Ticket {
+  id              String       @id @default(uuid())
+  teamId          String       @map("team_id")
+  epicId          String?      @map("epic_id")
+  title           String
+  description     String?
+  status          TicketStatus @default(TODO)
+  createdByUserId String       @map("created_by_user_id")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  // Restrict: teams/epics cannot be deleted while referenced by tickets.
+  team      Team      @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  epic      Epic?     @relation(fields: [epicId], references: [id], onDelete: Restrict)
+  createdBy User      @relation("TicketCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  comments  Comment[]
+
+  @@index([teamId])
+  @@index([epicId])
+  @@index([status])
+  @@map("tickets")
+}
+
+model Comment {
+  id           String   @id @default(uuid())
+  ticketId     String   @map("ticket_id")
+  authorUserId String   @map("author_user_id")
+  body         String
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Comments are owned by their ticket: deleting a ticket removes its comments.
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User   @relation(fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId])
+  @@map("comments")
+}
